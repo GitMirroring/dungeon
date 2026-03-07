@@ -68,6 +68,25 @@ Receies a list of string arguments, returns a string.")
   #'dm-sketch-org-template:dev
   "Function to populate new `org-mode' sketch buffers.")
 
+
+;; ZZZ custom?
+(defvar dm-sketch-layer
+  '((path :fill "none" :stroke-color "black" :stroke-width 1))
+  "Alist of layer path attribute plists.")
+;; (plist-get (cdr-safe (assq 'path dm-sketch-layer)) :fill)
+
+(defvar dm-sketch-options
+  '((ctp-stroke-color "green")
+    (cpt-class "dm-sketch-cpt")
+    (plan-name "dm-sketch-plan")
+    (seg-name "dm-sketch-segment"))
+  "Alist of constants used in generated SVG fragments.")
+
+
+(defmacro dm-sketch-opt (key)
+  "Return KEY from `dm-sketch-options'."
+  `(car-safe (cdr-safe (assoc (quote ,key) dm-sketch-options))))
+
 (defmacro dm-sketch-buffer-name--impl
     (&optional group orgp no-incr no-count)
   "Smoosh together parts for a buffer name.
@@ -293,12 +312,14 @@ Buffer is filled via TEMPLATE-FUNCTION or, when not provided, by
 
 ;; interactive drawing tools
 
-(defvar dm-sketch-tool-selected nil "Currently selected tool, as a symbol.")
-
 (defvar dm-sketch-tools
-  (list nil '(pointer hand help-echo-fmt "%s")
+  (list 'line '(pointer hand help-echo-fmt "%s")
 	'place '(pointer nil help-echo-fmt "placing.. %s"))
   "Plist of tools.")
+
+(defvar dm-sketch-tool-selected
+  (car-safe dm-sketch-tools)
+  "Currently selected tool, as a symbol.")
 
 (defvar dm-sketch-tile-selected nil "Currently selected tile, as a symbol.")
 (defvar dm-sketch-stencil nil "Scaled SVG or DOM element following the pointer.")
@@ -370,27 +391,6 @@ When NO-FILL is non-nill set fill to \"none\"."
      (svg-possibly-update-image ,svg)
      dm-sketch-tile-node))
 
-(defmacro dm-sketch-stencil:place-tile (svg pos)
-  "Place stencil into SVG at POS."
-  (dm-map-s))
-
-;; `(prog1
-;;        (setq dm-sketch-tile-node
-;; 	     (if (null dm-sketch-tile-selected)
-;; 		 (progn (dom-remove-node svg (dom-by-id ,svg "dm-sketch-tile")) nil)
-;; 	       (let ((node (dm-draw (list (dm-draw-resolve-tile
-;; 					   dm-sketch-tile-selected
-;; 					   ,pos))
-;; 				    :no-background t
-;; 				    :id-prefix "dm-sketch-tile-"
-;; 				    :no-append t
-;; 				    ;;:svg ,svg ;; :layer-attr dm-draw-layer-attr-alist
-;; 				    ;;:nudge (cons 0 0)
-;; 				    )))
-;; 		 (dom-set-attribute node 'id "dm-sketch-tile")
-;; 		 node)))
-;;      (svg-possibly-update-image ,svg))
-
 (defmacro dm-sketch-canvas (&optional svg)
   "Return SVG or via `dm-env-get'."
   `(or ,svg (dm-sketch-stencil:path-preview (dm-env-get (buffer-name) :canvas))))
@@ -419,6 +419,19 @@ control points created."
 	       :class "dm-sketch-cpt"
 	       :fill "none" :stroke-color "green" :stroke-opacity .6
 	       ))
+
+(defmacro dm-sketch-stencil:make-path (svg id attributes plan)
+  "Set path element ID in SVG with ATTRIBUTES and PLAN.
+
+Attributes list keyword/values as accepted by `svg-node'. PLAN is
+the path data as for `dm-draw--M'."
+  `(svg-node ,svg 'path
+	    :id ,(quote id)
+	    :d (dm-map-path-string
+		 (dm-draw--M (dm-draw-scale) (dm-draw-nudge nil nil t)
+			     (cons 0 0)
+		   (reverse ,plan)))
+	    ,@attributes))
 
 (defmacro dm-sketch-stencil:path-make-plan (svg plan)
   "Draw PLAN in SVG."
@@ -492,18 +505,35 @@ POS is absolute dungeon-units unless RELITIVE is non-nil."
     (svg-possibly-update-image svg)
     node))
 
+(cl-defun dm-sketch-stencil:path-clear
+    (svg
+     &optional
+     (cpt-class (dm-sketch-opt cpt-class))
+     (plan-name (dm-sketch-opt plan-name) )
+     (seg-name  (dm-sketch-opt seg-name)))
+  "Remove control points and stencil in SVG.
+
+CPT-CLASS provides the class used to select DOM elements to
+remove.  PLAN-NAME provides the ID for the the element containing
+the path to clear.  SEG-NAME is the ID for the path overlay to
+mouse/target position. Defaults from `dm-sketch-opt'."
+  (and cpt-class
+       (mapc (apply-partially #'dom-remove-node svg)
+	     (dom-by-class svg ctp-class)))
+  (and plan-name (svg-remove svg plan-name))
+  (and seg-name (svg-remove svg seg-name)))
+
 (defun dm-sketch-stencil:path-init ()
   "Called when selecting the \"path\" tool."
   (interactive)
-  (setq dm-sketch-stencil-end-pos (cons 1 1))
-  (setq dm-sketch-stencil-data (list :command 'L :cmd-args nil
-				     :plan nil
-				     ;; :plan
-				     ;; `((M (,@(let ((v (dm-draw-pos)))
-				     ;; 	       (list (car v) (cdr v))))))
-				     ))
-  (setq dm-sketch-stencil-cpt-selected-index 0)
-  (dm-sketch-stencil:path-preview (dm-sketch-canvas)))
+  (if-let ((svg (dm-env-get (buffer-name) :canvas t t)))
+      (dm-sketch-stencil:path-clear svg)
+    (setq dm-sketch-stencil-cpt-selected-index 0
+	  dm-sketch-stencil-end-pos (cons 1 1)
+	  dm-sketch-stencil-data (list :command 'L
+				       :cmd-args nil
+				       :plan nil))
+    (dm-sketch-stencil:path-preview (dm-sketch-canvas))))
 
 (defun dm-sketch-stencil:path-add (pos)
   "Add a line-to POS to path stencil."
@@ -526,9 +556,7 @@ POS is absolute dungeon-units unless RELITIVE is non-nil."
       (if-let ((plan (dm-sketch-stencil:plan)))
 	  (dm-sketch-stencil:path-make-plan svg plan)
 	;; no plan, remove the control points and stencil
-	(mapc (apply-partially #'dom-remove-node svg)
-	      (dom-by-class svg "dm-sketch-cpt"))
-	(svg-remove svg "dm-sketch-plan"))
+	(dm-sketch-stencil:path-clear svg))
     (warn "Missing svg or not a sketch buffer (%s,%s)" svg (buffer-name))))
 
 (defun dm-sketch-stencil:path-preview (svg &optional pos)
@@ -621,9 +649,10 @@ When INHIBIT-UPDATE is non-nil set `dm-sketch-tool-selected' only."
 		  (list 'pointer (plist-get dm-sketch-tools 'place)))
 		 (dm-sketch-stencil:path-init)))
 	(_ ;; no tool seleected
-	 (dm-sketch-set-props (list 'pointer (plist-get dm-sketch-tools nil))))))))
+	 (dm-sketch-set-props
+	  (list 'pointer (plist-get dm-sketch-tools 'line))))))))
 
-(defvar dm-sketch-select-tool-hist nil "Tile selection istory.
+(defvar dm-sketch-select-tool-hist nil "Tile selection history.
 
 Used by 'dm-sketch-select-tool', which see.")
 
@@ -660,17 +689,17 @@ may be a string or a symbol."
   (interactive
    (list
     (intern
-     (completing-read (format "Tile%s: " (if dm-sketch-tile-selected
-					     (format "(currently: %s)" dm-sketch-tile-selected)
-					   ""))
-		      (mapcar 'prin1-to-string (hash-table-keys dm-map-tiles))
-		      (lambda (text) (not (null (gethash (intern text) dm-map-tiles))))
-		      t
-		      (prin1-to-string dm-sketch-tile-selected)
-		      dm-sketch-select-tile-hist
-		      (prin1-to-string dm-sketch-tile-selected)))))
-  (dm-sketch-set-tile tile)
-  (message "Set tile: %s" tile))
+     (completing-read
+      (format "Tile%s: " (if dm-sketch-tile-selected
+			     (format "(currently: %s)" dm-sketch-tile-selected)
+			   ""))
+      (mapcar 'prin1-to-string (hash-table-keys dm-map-tiles))
+      (lambda (text) (not (null (gethash (intern text) dm-map-tiles))))
+      t
+      (prin1-to-string dm-sketch-tile-selected)
+      dm-sketch-select-tile-hist))))
+  (message "Set tile: %s" (or tile "<none>"))
+  (dm-sketch-set-tile tile))
 
 (defun dm-sketch-set-tile (tile)
   "Set TILE (a symbol) as the selected tile."
@@ -756,11 +785,12 @@ pos at the nearest boundry.  When no stencil path do nothing."
 (defun dm-sketch-mouse1 (&rest _)
   "Handle click on sketch buffer."
   (interactive "@")
-  (pcase dm-sketch-tool-selected
-    ('line
-     (dm-sketch-stencil:path-add (dm-draw-pos (dm-draw-mouse-position))))
-    ('place
-     (dm-sketch-stencil:make-tile ))))
+  (let ((pos (dm-draw-pos (dm-draw-mouse-position))))
+    (pcase dm-sketch-tool-selected
+      ('line
+       (dm-sketch-stencil:path-add pos))
+      ('place
+       (dm-sketch-stencil:make-tile (dm-sketch-canvas) pos)))))
 
 (defun dm-sketch-move-to (&rest _)
   "Handle secondary click on sketch buffer."
@@ -773,6 +803,14 @@ pos at the nearest boundry.  When no stencil path do nothing."
     (message "pos:%s old:%s dat:%s" pos old dm-sketch-stencil-data)
     (setq dm-sketch-stencil-data
 	  (plist-put dm-sketch-stencil-data :command old))))
+
+(defvar dm-sketch-selected-layer 'path
+  "The selected layer for writing.")
+
+(defun dm-sketch-write-layer (&rest _)
+  "Write stencil to layer and clear stencil.
+
+See `dm-sketch-stencil-data' and `dm-sketch-selected-layer'.")
 
 (defvar dm-sketch-mode-map
   (let ((map (make-sparse-keymap)))
@@ -789,6 +827,7 @@ pos at the nearest boundry.  When no stencil path do nothing."
     (define-key map (kbd "q") 'dm-scratch-quit)
     (define-key map [mouse-1] 'dm-sketch-mouse1)
     (define-key map [mouse-2] 'dm-sketch-move-to)
+    (define-key map [mouse-3] ''dm-sketch-mouse-remove-last)
     (define-key map [mouse-4] 'dm-sketch-move-to)
     (define-key map (kbd "<delete>") 'dm-sketch-mouse-remove-last)
     (define-key map "\C-c\C-x" 'ignore)

@@ -402,7 +402,7 @@ POSITION indicates the location of the text hovered."
 	     (dm-map-tags t)
 	     (svg (dm-draw (list row) :no-border t))
              (s (propertize " " 'display (svg-image svg))))
-	;;(message "row:%s" row)
+	;;(message "tooltip for row:%s svg:%s" row s)
 	(format "%s" s)))))
 
 (defun dm-draw-tile-fontify-re ()

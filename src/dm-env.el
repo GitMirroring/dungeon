@@ -42,7 +42,8 @@ buffer, and DATA provides a plist of other information.")
 (defvar dm-env-plist-offset 2 "Index into alist where plist starts.")
 
 (defvar dm-env-vars
-  '((dm-draw-size  (10 . 10))
+  '((dm-env-scopes)
+    (dm-draw-size  (10 . 10))
     (dm-draw-scale (40 . 40))
     (dm-draw-nudge (1 . 1))
     (dm-draw-layer-alist ((background scaled)
@@ -52,13 +53,6 @@ buffer, and DATA provides a plist of other information.")
     (dm-map-tiles dm-make-hashtable)
     (dm-map-level dm-make-hashtable))
   "Plist containing default env settings.")
-
-(defmacro dm-foo-defvar (name vars)
-  "Avoid warnings about undefined VARS."
-    (declare
-     (indent defun)
-     (debug (&define name lambda-list)))
-    `(ingore ,name ,vars))
 
 (defun dm-env-forget (&optional name-or-filter)
   "Forget NAME-OR-FILTER or all environments."
@@ -105,6 +99,13 @@ a default.  Do not error on unknown NAME if NO-ERROR is non-nil."
 	(if (functionp val) (funcall (symbol-function val)) val))
     (unless no-error (user-error "Unknown env \"%s\"" name))))
 
+(defmacro dm-foo-defvar (name vars)
+  "Avoid warnings about undefined VARS."
+    (declare
+     (indent defun)
+     (debug (&define name lambda-list)))
+    `(ingore ,name ,vars))
+
 (defmacro dm-with-env (name vars &rest body)
   "Bind VARS from the environment of NAME and execute BODY."
   (declare (indent defun))
@@ -124,6 +125,16 @@ a default.  Do not error on unknown NAME if NO-ERROR is non-nil."
        (prog1 ,@body
 	 ,@(mapcar (lambda (var) `(dm-env-put ,name ',var ,var t))
 		   (mapcar 'car dm-env-vars))))))
+
+(defvar dm-env-scopes-alist
+  `((:readonly :description
+	       "Do not persist updates from read-only execution scopes."
+	       :read 'allow :update 'deny :create 'deny)
+    (:readwrite :description
+		"Enable updating and creating variables from read/write scopes."
+		:read 'allow :update 'allow :create 'all))
+  "Alist of default scopes and \"permission\" predicates.")
+
 
 (provide 'dm-env)
 ;;; dm-env.el ends here

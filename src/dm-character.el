@@ -80,7 +80,7 @@
 	      'style (list (cons 'font-size 3)
 			   (cons 'font-variant "small-caps"))
 	      'label "Weapons")
-	(list 'weapon 'pos (cons 32 6)
+	(list 'weapon 'pos (cons 32 7)
 	      'text #'dm-character-describe-weapon
 	      'value #'dm-character-get-text)
 	(list 'skills-label 'pos (cons 1 11)
@@ -94,7 +94,7 @@
 	      'label "Possessions"
 	      'style (list (cons 'font-size 3)
 			   (cons 'font-variant "small-caps")))
-	(list 'possession 'pos (cons 32 12)
+	(list 'possession 'pos (cons 32 11)
 	      'value #'dm-character-get-text)
 	;;(list 'setting)
 	;;(list 'use-counter)
@@ -197,7 +197,7 @@
 
 (defvar dm-character-grid nil "Layout for character sheets.")
 (defvar dm-character-tiles nil "Tiles for character sheets.")
-(defvar dm-character-grid-size (cons 53 96) "Grid size for character sheets.")
+(defvar dm-character-grid-size (cons 93 96) "Grid size for character sheets.")
 (defvar dm-character-grid-scale 33 "Pixels per dungeon unit for character sheets.")
 (defvar dm-character-grid-nudge (cons 2 2) "Grid outer padding for character sheets.")
 
@@ -233,6 +233,9 @@ With prefix ARG, reload first."
 	 (dm-map-menus-level-cells-draw-all t)
 	 dm-map-level-transform-detect-size
 	 (dm-map-image-mode 'dm-character-mode)
+	 (dm-map-scale dm-character-grid-scale)
+	 (dm-map-level-size dm-character-grid-size)
+	 ;;(dm-map-)
 	 (dm-character-mode-hook
 	  (append
 	   (if (listp dm-map-buffer-created-maybe-hook)
