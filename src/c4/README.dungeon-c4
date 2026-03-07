@@ -1,0 +1,5 @@
+The set of implemtations for c4 is focused on automation using Emacs
+to drive incremental updates to a set of files from one big file (and
+from lots of little files back into one big one), with an eye toward
+"versioned" documements (e.g. by person, perspective, etc.).
+
